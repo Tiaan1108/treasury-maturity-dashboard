@@ -1,0 +1,48 @@
+name: Update Treasury dashboard
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/data.json', 'docs/data.js']
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: treasury-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Refresh and validate official report
+        run: python update.py
+      - name: Validate generated artifacts
+        run: python test_data.py
+      - name: Save verified data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data.json docs/data.js
+          if ! git diff --cached --quiet; then
+            git commit -m "Update verified Treasury snapshot"
+            git push
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - name: Publish dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4
