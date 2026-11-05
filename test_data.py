@@ -18,3 +18,8 @@ for k,row in weekly.items():
     for t in types: assert abs(row[t]-expected[k][t])<.0001
 assert len({r['cusip'] for r in d['securities']})==d['count']
 print('PASS: period totals, individual-to-week allocation, Monday boundaries, unique CUSIPs')
+o=d['overview']
+assert abs(o['federal_total']-o['marketable']-o['nonmarketable'])<.01
+assert abs(o['held_by_public']+o['intragovernmental']-o['federal_total'])<.01
+assert abs(d['total']+sum(r['amount_million_usd'] for r in d['excluded'])-o['marketable'])<.01
+print('PASS: total federal debt composition and maturity scope reconciliation')

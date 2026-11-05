@@ -31,6 +31,28 @@ def get(url):
             time.sleep(3 * (attempt + 1))
 
 
+def extract_overview(frame, asof, audit):
+    if pd.Timestamp(str(frame.iat[2, 0]).strip()) != asof:
+        raise ValueError('Summary / detail date mismatch')
+    found = {}
+    for _, row in frame.iloc[:26].iterrows():
+        label = str(row.iloc[0]).strip()
+        for prefix, key in [('Total Marketable', 'marketable'), ('Total Nonmarketable', 'nonmarketable'), ('Total Public Debt Outstanding', 'federal_total')]:
+            if label.startswith(prefix):
+                values = [float(row.iloc[i]) for i in (5, 8, 11)]
+                if any(not pd.notna(v) or v < 0 for v in values) or abs(values[0]+values[1]-values[2]) > .01:
+                    raise ValueError('Summary columns do not reconcile')
+                found[key] = values[2]
+                if key == 'federal_total':
+                    found['held_by_public'], found['intragovernmental'] = values[:2]
+    if len(found) != 5 or abs(found['marketable']+found['nonmarketable']-found['federal_total']) > .01:
+        raise ValueError('Missing / inconsistent Summary totals')
+    official = float(audit.loc[audit.category=='All marketable','official_million_usd'].iloc[0])
+    if abs(found['marketable']-official) > .01:
+        raise ValueError('Summary / Marketable total mismatch')
+    return found
+
+
 def build(asof, detail, audit, scope):
     detail = detail.copy()
     detail['maturity_date'] = pd.to_datetime(detail.maturity_date)
@@ -96,10 +118,12 @@ def main():
             expected=pd.Timestamp(latest)
             source_url='https://fiscaldata.treasury.gov/static-data/published-reports/mspd-entire/MonthlyStatementPublicDebt_Entire_'+expected.strftime('%Y%m')+'.xls'
             raw=get(source_url) # Re-fetch same month to capture Treasury revisions.
-        asof,detail,_,audit,scope=extract(pd.read_excel(io.BytesIO(raw),sheet_name='Marketable',header=None))
+        frames=pd.read_excel(io.BytesIO(raw),sheet_name=['Marketable','Summary'],header=None)
+        asof,detail,_,audit,scope=extract(frames['Marketable'])
         if expected is not None and asof != expected:
             raise ValueError('API / report date mismatch')
     data=build(asof,detail,audit,scope)
+    data['overview']=extract_overview(frames['Summary'],asof,audit)
     data['report_url']=source_url
     if old and data['asof']<old['asof']:
         raise ValueError('Refusing older data')
