@@ -1,5 +1,5 @@
 'use strict';
-const D=window.TREASURY_DATA, types=['Bills','Notes','Bonds','TIPS','FRNs'],colors=['#188b80','#4a70b8','#b49450','#b66880','#749a4d'];
+const D=window.TREASURY_DATA, types=['Bills','Notes','Bonds','TIPS','FRNs'],colors=['#8f2942','#c65036','#e9ad69','#ad698f','#695447'];
 const $=id=>document.getElementById(id),fmt=(v,d=2)=>Number(v).toLocaleString('zh-CN',{maximumFractionDigits:d,minimumFractionDigits:d});
 const iso=d=>d.toISOString().slice(0,10),utc=s=>new Date(s+'T00:00:00Z'),add=(s,n)=>{let d=utc(s);d.setUTCDate(d.getUTCDate()+n);return iso(d)};
 let visible=[];
