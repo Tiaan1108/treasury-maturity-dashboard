@@ -43,6 +43,12 @@ jobs:
             git commit -m "Update verified Treasury snapshot"
             git push
           fi
+      - name: Version dashboard assets for this deployment
+        run: |
+          version="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sed -i -E "s/(src=\"(data|app)\.js)\"/\1?v=${version}\"/g" docs/index.html
+          grep -qF "data.js?v=${version}" docs/index.html
+          grep -qF "app.js?v=${version}" docs/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

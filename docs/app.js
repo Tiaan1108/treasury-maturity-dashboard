@@ -6,6 +6,15 @@ let visible=[];
 if(!D){$('status').textContent='数据加载失败，请刷新页面。';throw new Error('Missing data');}
 $('status').textContent=`数据截至 ${D.asof} ｜ 最近成功核对 ${new Date(D.generated_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}（北京时间） ｜ 五类余额与官方小计核对通过`;
 if((Date.now()-utc(D.asof))/86400000>70)$('status').textContent+=' ｜ 数据较旧，请检查 GitHub 更新任务';
+if (window.location?.protocol === 'file:') {
+  const notice = document.createElement('p');
+  notice.textContent = '当前打开的是本地副本。';
+  const link = document.createElement('a');
+  link.href = 'https://tiaan1108.github.io/treasury-maturity-dashboard/';
+  link.textContent = '打开在线版';
+  notice.append(' ', link);
+  $('status').after(notice);
+}
 const O=D.overview;
 $('cards').innerHTML=[['全部美国国债 · 万亿美元',fmt(O.federal_total/1e6,4),'Total Public Debt Outstanding'],['可流通国债总量 · 万亿美元',fmt(O.marketable/1e6,4),'Marketable · 含单列排除项'],['非流通国债总量 · 万亿美元',fmt(O.nonmarketable/1e6,4),'Nonmarketable · 未纳入到期图'],['未来12个月到期 · 万亿美元',fmt(D.next12/1e6,4),`五类未到期可流通余额的 ${fmt(D.next12/D.total*100)}%`]].map(x=>`<article class="card"><small>${x[0]}</small><strong>${x[1]}</strong><small>${x[2]}</small></article>`).join('');
 $('scopeExplanation').textContent=`截至 ${D.asof}，全部国债 ${fmt(O.federal_total/1e6,4)} 万亿美元 = Marketable ${fmt(O.marketable/1e6,4)} + Nonmarketable ${fmt(O.nonmarketable/1e6,4)}。按持有人划分：公众持有 ${fmt(O.held_by_public/1e6,4)}，政府内部持有 ${fmt(O.intragovernmental/1e6,4)} 万亿美元。到期图实际覆盖 ${D.count} 只债券、${fmt(D.total/1e6,4)} 万亿美元，较 Marketable 总量少 ${fmt((O.marketable-D.total)/1000,4)} 十亿美元（FFB 及已到期余额，见下方核对说明）。`;
