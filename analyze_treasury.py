@@ -79,6 +79,7 @@ def extract(frame):
         raise ValueError('财政部表头布局发生变化，请更新列映射。')
     positions, exceptions, checks = [], [], []
     full_totals = {}
+    unmatured_categories = set()
     ffb = None
     category = None
     for i, row in frame.iterrows():
@@ -96,11 +97,21 @@ def extract(frame):
         balance = number(row.iloc[15])
         if text.startswith('Federal Financing Bank'):
             ffb = balance
-        if any(text.startswith('Total Treasury ' + word) for word in ['Bills', 'Notes', 'Bonds']):
+        label = text.lstrip()
+        is_unmatured = label.startswith('Total Unmatured Treasury')
+        is_category_total = label.startswith(('Total Treasury Bills', 'Total Treasury Notes',
+                                             'Total Treasury Bonds', 'Total Treasury TIPS',
+                                             'Total Treasury Inflation-Protected Securities',
+                                             'Total Treasury Floating Rate Notes'))
+        is_market_total = label.startswith('Total Marketable')
+        if is_category_total:
             full_totals[category] = balance
-        if 'Total Unmatured Treasury' in text or 'Total Treasury TIPS' in text or 'Total Treasury Floating Rate' in text or 'Total Marketable' in text:
-            checks.append({'category': 'All marketable' if 'Total Marketable' in text else category,
-                           'official_million_usd': balance, 'label': text, 'excel_row': i+1})
+        if is_unmatured:
+            unmatured_categories.add(category)
+        if is_unmatured or is_category_total or is_market_total:
+            checks.append({'category': 'All marketable' if is_market_total else category,
+                           'official_million_usd': balance, 'label': text, 'excel_row': i+1,
+                           'category_total': is_category_total})
         cusip = str(row.iloc[2]).strip()
         if not re.fullmatch(r'[A-Z0-9]{9}', cusip) or not re.search(r'\d', cusip):
             continue
@@ -124,24 +135,27 @@ def extract(frame):
     detail['outstanding_100million_usd'] = detail.outstanding_million_usd / 100
     detail['outstanding_trillion_usd'] = detail.outstanding_million_usd / 1e6
     audit = pd.DataFrame(checks)
+    # Some reports list a separate unmatured subtotal for FRNs or TIPS.
+    # Retain the inclusive total for reconciling already-matured balances.
+    audit = audit.loc[~(audit.category_total & audit.category.isin(unmatured_categories))].drop(columns='category_total').reset_index(drop=True)
     sums = detail.groupby('category').outstanding_million_usd.sum()
     audit['calculated_million_usd'] = audit.category.map(sums)
     audit.loc[audit.category == 'All marketable', 'calculated_million_usd'] = sums.sum()
     audit['difference_million_usd'] = audit.calculated_million_usd - audit.official_million_usd
     # Total Marketable also includes FFB (Various maturity) and matured balances.
     category_checks = audit[audit.category != 'All marketable']
-    if set(category_checks.category) != set(TYPES):
+    if set(category_checks.category) != set(TYPES) or category_checks.category.duplicated().any():
         raise ValueError('未找到五类债券的官方核对小计。')
     if category_checks.difference_million_usd.isna().any() or (category_checks.difference_million_usd.abs() > 0.01).any():
         raise ValueError('逐只明细与官方未到期小计差异超过 0.01 百万美元，停止生成总结。\n' + audit.to_string())
-    if set(full_totals) != {'Bills', 'Notes', 'Bonds'} or ffb is None:
+    if not set(TYPES).issubset(full_totals) or pd.isna(ffb):
         raise ValueError('缺少已到期余额或 FFB 的范围核对数据。')
     scope = pd.DataFrame([
         {'excluded_category': k + ' matured', 'amount_million_usd': v - sums[k]}
-        for k, v in full_totals.items()
+        for k, v in full_totals.items() if k in unmatured_categories
     ] + [{'excluded_category': 'Federal Financing Bank (Various maturity)', 'amount_million_usd': ffb}])
     overall_gap = float(audit.loc[audit.category == 'All marketable', 'difference_million_usd'].iloc[0])
-    if abs(overall_gap + scope.amount_million_usd.sum()) > 0.01:
+    if pd.isna(overall_gap) or scope.amount_million_usd.isna().any() or abs(overall_gap + scope.amount_million_usd.sum()) > 0.01:
         raise ValueError('未到期明细加已识别排除项与官方总额不符。')
     return asof, detail.sort_values(['maturity_date', 'cusip']), pd.DataFrame(exceptions), audit, scope
 

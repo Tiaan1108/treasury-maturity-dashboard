@@ -1,7 +1,7 @@
 name: Update Treasury dashboard
 on:
   schedule:
-    - cron: '23 2 * * *'
+    - cron: '23 2 10 * *'
   workflow_dispatch:
   push:
     branches: [main]
